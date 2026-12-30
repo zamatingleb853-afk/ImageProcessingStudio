@@ -4,9 +4,12 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QMenuBar>
+#include <QCoreApplication>
 #include <QThread>
+#include <QTimer>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
+#include <opencv2/videoio.hpp>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -42,6 +45,12 @@ MainWindow::MainWindow(QWidget *parent)
     ui->btnMorph->setEnabled(false);
     ui->btnResetSource->setEnabled(false);
     ui->btnStop->setEnabled(false);
+    ui->btnVideoPlay->setEnabled(false);
+    ui->btnVideoSave->setEnabled(false);
+
+    // Таймер воспроизведения видео.
+    videoTimer_ = new QTimer(this);
+    connect(videoTimer_, &QTimer::timeout, this, &MainWindow::onVideoTimer);
 }
 
 MainWindow::~MainWindow()
@@ -67,6 +76,9 @@ void MainWindow::setupActions()
     connect(ui->btnTemplate, &QPushButton::clicked, this, &MainWindow::findTemplate);
     connect(ui->btnStop,     &QPushButton::clicked, this, &MainWindow::stopAnalysis);
     connect(ui->btnResetSource, &QPushButton::clicked, this, &MainWindow::resetToSource);
+    connect(ui->btnOpenVideo,  &QPushButton::clicked, this, &MainWindow::openVideo);
+    connect(ui->btnVideoPlay,  &QPushButton::clicked, this, &MainWindow::toggleVideoPlayback);
+    connect(ui->btnVideoSave,  &QPushButton::clicked, this, &MainWindow::saveProcessedVideo);
     connect(ui->actionAbout, &QAction::triggered, this, [this] {
         QMessageBox::about(this, tr("О программе"),
             tr("<h3>Image Processing Studio</h3>"
@@ -156,6 +168,9 @@ void MainWindow::saveImage()
 
 void MainWindow::clearAll()
 {
+    stopVideoPlayback();
+    video_.release();
+    ui->btnVideoPlay->setEnabled(false);
     sourceImage_  = cv::Mat();
     workingImage_ = cv::Mat();
     analysisBase_ = cv::Mat();
@@ -428,4 +443,205 @@ void MainWindow::applyMorphology()
     showResult(result);
     setStatusMessage(tr("Морфология: ядро %1x%1, итераций %2")
         .arg(kernel).arg(iterations));
+}
+
+// ---------------- Видео ----------------
+
+void MainWindow::openVideo()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, tr("Открыть видео"), QString(),
+        tr("Видео (*.mp4 *.avi *.mkv *.mov *.wmv *.mpg *.mpeg);;Все файлы (*)"));
+
+    if (path.isEmpty())
+        return;
+
+    stopVideoPlayback();
+    if (!video_.open(path.toStdString())) {
+        QMessageBox::warning(this, tr("Ошибка"),
+            tr("Не удалось открыть видео:\n%1\n"
+               "Файл может быть повреждён или его кодек не поддерживается.")
+               .arg(path));
+        setStatusMessage(tr("Ошибка открытия видео"));
+        return;
+    }
+
+    // Показываем первый кадр; база анализа = этот кадр.
+    cv::Mat firstFrame;
+    if (!video_.readFrame(firstFrame)) {
+        QMessageBox::warning(this, tr("Ошибка"), tr("В видео нет кадров."));
+        video_.release();
+        return;
+    }
+    sourceImage_  = firstFrame;
+    workingImage_ = firstFrame;
+    analysisBase_ = firstFrame;
+    videoPath_    = path;
+    ui->btnVideoPlay->setEnabled(true);
+    ui->btnVideoPlay->setText(tr("Воспроизвести"));
+    ui->btnVideoSave->setEnabled(true);
+    ui->imageView->setImage(sourceImage_);
+    ui->btnSave->setEnabled(true);
+    setStatusMessage(tr("Открыто видео: %1 (%2 кадров, %3 fps)")
+        .arg(path).arg(video_.frameCount()).arg(video_.fps(), 0, 'f', 1));
+}
+
+void MainWindow::toggleVideoPlayback()
+{
+    if (videoPlaying_) {
+        stopVideoPlayback();
+        return;
+    }
+    if (!video_.isOpen()) {
+        QMessageBox::warning(this, tr("Ошибка"), tr("Сначала откройте видео."));
+        return;
+    }
+
+    // Интервал по FPS, но не быстрее ~30 мс на кадр (чтобы GUI успевал).
+    const double fps = video_.fps();
+    int interval = (fps > 0.0) ? static_cast<int>(1000.0 / fps) : 33;
+    if (interval < 10) interval = 10;
+
+    videoPlaying_ = true;
+    ui->btnVideoPlay->setText(tr("Пауза"));
+    ui->btnVideoPlay->setEnabled(true);
+    videoTimer_->start(interval);
+    setStatusMessage(tr("Воспроизведение..."));
+}
+
+void MainWindow::stopVideoPlayback()
+{
+    videoTimer_->stop();
+    videoPlaying_ = false;
+    ui->btnVideoPlay->setText(tr("Воспроизвести"));
+}
+
+void MainWindow::onVideoTimer()
+{
+    cv::Mat frame;
+    if (!video_.readFrame(frame)) {
+        // Конец видео.
+        stopVideoPlayback();
+        setStatusMessage(tr("Воспроизведение завершено"));
+        return;
+    }
+
+    // Обработка кадра: цветовая маска по параметрам панели + объекты.
+    // Делаем быстро и без фонового потока — кадры обычно небольшие,
+    // а прерывать каждый кадр анализ было бы неудобно.
+    showResult(processVideoFrame(frame));
+}
+
+// Единая обработка кадра видео — используется и при воспроизведении,
+// и при сохранении обработанного видео, чтобы результат был одинаковым.
+cv::Mat MainWindow::processVideoFrame(const cv::Mat &frame)
+{
+    cv::Mat out = frame.clone();
+    if (out.channels() != 3)
+        return out;
+
+    const int b = ui->spinB->value();
+    const int g = ui->spinG->value();
+    const int r = ui->spinR->value();
+    const int tol = ui->spinTol->value();
+    const double minArea = ui->spinMinArea->value();
+
+    cv::Mat mask = processor_.createColorMask(out, b, g, r, tol);
+    if (!mask.empty()) {
+        std::vector<DetectedObject> objects =
+            processor_.detectedObjects(mask, minArea);
+        if (!objects.empty())
+            out = processor_.drawBoundingBoxes(out, objects);
+    }
+    return out;
+}
+
+// Сохранение видео с применением текущей обработки кадров
+// (цветовая маска + рамки найденных объектов).
+void MainWindow::saveProcessedVideo()
+{
+    if (videoPath_.isEmpty() || !video_.isOpen()) {
+        QMessageBox::warning(this, tr("Ошибка"),
+            tr("Сначала откройте видео."));
+        return;
+    }
+    stopVideoPlayback();
+
+    QString outPath = QFileDialog::getSaveFileName(
+        this, tr("Сохранить обработанное видео"), QString(),
+        tr("Видео (*.mp4 *.avi);;Все файлы (*)"));
+    if (outPath.isEmpty())
+        return;
+
+    // Открываем исходный файл заново — поток video_ может быть
+    // в произвольной позиции после воспроизведения.
+    cv::VideoCapture cap;
+    cap.open(videoPath_.toStdString());
+    if (!cap.isOpened()) {
+        QMessageBox::warning(this, tr("Ошибка"),
+            tr("Не удалось открыть исходное видео:\n%1").arg(videoPath_));
+        return;
+    }
+
+    const int width  = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
+    const int height = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
+    double fps = cap.get(cv::CAP_PROP_FPS);
+    if (fps <= 0.0 || fps > 120.0)
+        fps = 25.0;   // некоторые файлы не сообщают FPS — берём типовое значение
+
+    int fourcc = static_cast<int>(cap.get(cv::CAP_PROP_FOURCC));
+    cv::VideoWriter writer;
+    // Сначала пробуем кодек источника, потом запасные варианты.
+    // ВАЖНО: в этой сборке OpenCV 5 нет FFmpeg-бэкенда — запись поддерживается
+    // только MJPG (.avi). Если подошёл только MJPG, контейнер должен быть .avi,
+    // иначе файл не откроется плеером — поэтому расширение подстраиваем.
+    const int candidates[] = { fourcc,
+        cv::VideoWriter::fourcc('H', '2', '6', '4'),
+        cv::VideoWriter::fourcc('m', 'p', '4', 'v'),
+        cv::VideoWriter::fourcc('M', 'J', 'P', 'G') };
+    bool opened = false;
+    int  openedCodec = -1;
+    for (int i = 0; i < 4; ++i) {
+        if (candidates[i] == 0)
+            continue;
+        writer.open(outPath.toStdString(), candidates[i], fps, cv::Size(width, height));
+        if (writer.isOpened()) {
+            opened = true;
+            openedCodec = i;
+            break;
+        }
+    }
+    // MJPG работает только в AVI-контейнере: исправляем расширение.
+    if (opened && openedCodec == 3 && !outPath.endsWith(".avi")) {
+        outPath = outPath + ".avi";
+        writer.release();
+        writer.open(outPath.toStdString(), candidates[3], fps, cv::Size(width, height));
+        opened = writer.isOpened();
+    }
+    if (!opened) {
+        QMessageBox::warning(this, tr("Ошибка"),
+            tr("Не удалось создать файл видео.\n"
+               "Формат или кодек не поддерживаются."));
+        return;
+    }
+
+    const int total = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_COUNT));
+    int written = 0;
+    cv::Mat frame, processed;
+    while (cap.read(frame)) {
+        processed = processVideoFrame(frame);
+        writer.write(processed);
+        ++written;
+        // Периодически обновляем статус, чтобы GUI не «зависал» визуально.
+        if (total > 0 && (written % 50 == 0)) {
+            setStatusMessage(tr("Обработано кадров: %1 из %2")
+                .arg(written).arg(total));
+            QCoreApplication::processEvents();
+        }
+    }
+    writer.release();
+    cap.release();
+
+    setStatusMessage(tr("Сохранено обработанное видео: %1 (кадров: %2)")
+        .arg(outPath).arg(written));
 }

@@ -8,10 +8,12 @@
 #include "analyzeimage.h"
 #include "analysisworker.h"
 #include "imageview.h"
+#include "videoprocessor.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 class QThread;
+class QTimer;
 QT_END_NAMESPACE
 
 // Метаклассы для ColorSettings/TemplateSettings/AnalysisResult объявлены
@@ -38,6 +40,10 @@ private slots:
     void resetToSource();
     void handleRoiSelected(const QRect &rect);
     void clearAll();
+    void openVideo();
+    void toggleVideoPlayback();
+    void onVideoTimer();
+    void saveProcessedVideo();
 
 private slots:
     // Приходит из фонового потока, когда анализ завершён (или отменён).
@@ -48,6 +54,9 @@ private:
     void showResult(const cv::Mat &image);
     void setStatusMessage(const QString &text);
     void setAnalysisBusy(bool busy);
+    void stopVideoPlayback();
+    cv::Mat processVideoFrame(const cv::Mat &frame); // та же обработка, что при воспроизведении
+    QString videoPath_;   // путь к открытому видео (нужен для сохранения)
 
     Ui::MainWindow *ui;
     ImageProcess processor_;
@@ -59,6 +68,9 @@ private:
     cv::Mat analysisBase_;  // чистая база для анализа (без нарисованных рамок)
     cv::Rect  lastRoi_;     // последний выделенный ROI
     bool hasRoi_ = false;
+    VideoProcessor video_;      // текущее видео (если открыто)
+    QTimer *videoTimer_ = nullptr; // таймер воспроизведения
+    bool videoPlaying_ = false;
 };
 
 #endif // MAINWINDOW_H

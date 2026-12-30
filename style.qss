@@ -1,0 +1,177 @@
+/* ============================================================
+   Image Processing Studio — файл стилей (Qt Style Sheets)
+   Тёмная тема с синим акцентом. Правь этот файл свободно:
+   изменения подхватываются при следующем запуске приложения.
+   ============================================================ */
+
+/* --- Общая подсветка виджетов --- */
+* {
+    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+}
+
+QMainWindow, QDialog {
+    background-color: #1a1b26;
+}
+
+/* --- Метки --- */
+QLabel {
+    color: #c0c8d8;
+    background: transparent;
+}
+
+/* --- Заголовки групп (QGroupBox) --- */
+QGroupBox {
+    color: #7aa2f7;
+    border: 1px solid #2f3542;
+    border-radius: 6px;
+    margin-top: 24px;          /* место под заголовок группы */
+    padding: 8px;
+    background-color: #16161e;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 2px 8px;
+    color: #7aa2f7;
+    background-color: #16161e;
+}
+
+/* --- Кнопки --- */
+QPushButton {
+    color: #c0c8d8;
+    background-color: #24283b;
+    border: 1px solid #3b4261;
+    border-radius: 5px;
+    padding: 6px 14px;
+}
+QPushButton:hover {
+    background-color: #2f3542;
+    border-color: #7aa2f7;
+}
+QPushButton:pressed {
+    background-color: #1f2335;
+}
+QPushButton:disabled {
+    color: #565f89;
+    background-color: #1f2335;
+    border-color: #2f3542;
+}
+
+/* Главная кнопка «Открыть» — акцентная */
+QPushButton#btnOpen {
+    background-color: #7aa2f7;
+    color: #16161e;
+    font-weight: bold;
+    border: none;
+}
+QPushButton#btnOpen:hover {
+    background-color: #5a7bd5;
+}
+
+/* Опасные действия — красный намёк */
+QPushButton#btnClear {
+    background-color: #3b2c3d;
+    border-color: #f7768e;
+}
+QPushButton#btnClear:hover {
+    background-color: #52304a;
+}
+
+/* Останов анализа — красный */
+QPushButton#btnStop {
+    background-color: #3b2c3d;
+    border-color: #f7768e;
+}
+QPushButton#btnStop:hover {
+    background-color: #52304a;
+}
+
+/* --- Числовые поля и комбобоксы --- */
+QSpinBox, QDoubleSpinBox {
+    color: #c0c8d8;
+    background-color: #24283b;
+    border: 1px solid #3b4261;
+    border-radius: 4px;
+    padding: 3px 6px;
+    selection-background-color: #7aa2f7;
+    selection-color: #16161e;
+}
+QComboBox {
+    color: #c0c8d8;
+    background-color: #24283b;
+    border: 1px solid #3b4261;
+    border-radius: 4px;
+    padding: 3px 6px;
+}
+QComboBox:hover {
+    border-color: #7aa2f7;
+}
+QComboBox QAbstractItemView {
+    background-color: #1f2335;
+    border: 1px solid #3b4261;
+    selection-background-color: #7aa2f7;
+    selection-color: #16161e;
+}
+
+/* --- Строка состояния --- */
+QStatusBar {
+    background-color: #16161e;
+    color: #565f89;
+}
+QStatusBar::item {
+    border: none;
+}
+
+/* --- Меню --- */
+QMenuBar {
+    background-color: #16161e;
+    color: #c0c8d8;
+}
+QMenuBar::item:selected {
+    background-color: #2f3542;
+    color: #7aa2f7;
+}
+QMenu {
+    background-color: #1f2335;
+    border: 1px solid #3b4261;
+    color: #c0c8d8;
+}
+QMenu::item:selected {
+    background-color: #2f3542;
+    color: #7aa2f7;
+}
+
+/* --- Панель ImageView (фон под изображением) --- */
+ImageView {
+    background-color: #0f0f15;
+    border: 1px solid #2f3542;
+    border-radius: 4px;
+}
+
+/* --- Подсказки --- */
+QToolTip {
+    background-color: #1f2335;
+    color: #c0c8d8;
+    border: 1px solid #7aa2f7;
+    padding: 4px;
+}
+
+/* --- Скроллбары (на случай длинных списков) --- */
+QScrollBar:vertical {
+    background: #16161e;
+    width: 10px;
+    border-radius: 5px;
+}
+QScrollBar::handle:vertical {
+    background: #3b4261;
+    border-radius: 5px;
+    min-height: 20px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #7aa2f7;
+}
+QScrollBar::add-line, QScrollBar::sub-line {
+    height: 0;
+}

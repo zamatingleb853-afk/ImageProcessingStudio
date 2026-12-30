@@ -69,6 +69,33 @@
         </widget>
        </item>
        <item>
+        <widget class="QPushButton" name="btnOpenVideo">
+         <property name="text">
+          <string>Открыть видео</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="btnVideoPlay">
+         <property name="text">
+          <string>Воспроизвести</string>
+         </property>
+         <property name="enabled">
+          <bool>false</bool>
+         </property>
+        </widget>
+       </item>
+        <item>
+         <widget class="QPushButton" name="btnVideoSave">
+          <property name="text">
+           <string>Сохранить обработанное видео</string>
+          </property>
+          <property name="enabled">
+           <bool>false</bool>
+          </property>
+         </widget>
+        </item>
+       <item>
         <widget class="QLabel" name="labelResize">
          <property name="text">
           <string>Изменить размер (Ш x В):</string>

@@ -1,5 +1,6 @@
 #include "imageprocess.h"
 #include <algorithm>
+#include <limits>
 #include <opencv2/geometry/2d.hpp>
 
 namespace
@@ -70,6 +71,12 @@ cv::Mat ImageProcess::createColorMask(const cv::Mat& image, const cv::Scalar& lo
     cv::Mat mask;
     cv::inRange(image, lower, upper, mask);
 
+    // OpenCV 5 может вернуть многоканальную маску; контуры и счётчики
+    // ждут одноканальную (CV_8U).
+    if (mask.channels() > 1) {
+        cv::cvtColor(mask, mask, cv::COLOR_BGR2GRAY);
+    }
+
     // Убираем одиночные шумовые пиксели: иначе findContours вернёт сотни
     // контуров по 1-4 пикселя от сжатия и антиалиасинга.
     const cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));
@@ -137,8 +144,20 @@ std::vector<DetectedObject> ImageProcess::detectedObjects(const cv::Mat& mask, d
 
 std::optional<cv::Rect> ImageProcess::maskBounds(const cv::Mat& mask)
 {
+    // Пустая маска (включая пустую Mat) — findNonZero на ней ассертит,
+    // поэтому проверяем заранее и возвращаем пустой optional.
+    if (mask.empty()) {
+        return std::nullopt;
+    }
+
+    // На случай пришедшей многоканальной маски работаем по одному каналу.
+    cv::Mat work = mask;
+    if (work.channels() > 1) {
+        cv::cvtColor(work, work, cv::COLOR_BGR2GRAY);
+    }
+
     std::vector<cv::Point> points;
-    cv::findNonZero(mask, points);
+    cv::findNonZero(work, points);
 
     if (points.empty())
     {
@@ -236,30 +255,59 @@ std::optional<TemplateMatch> ImageProcess::matchTemplate(const cv::Mat& image,co
         return std::nullopt;
     }
 
-    // matchTemplate требует одинаковый тип у изображения и шаблона.
+    // В этой сборке OpenCV 5:
+    //  1) многоканальный matchTemplate возвращает почти нулевую карту;
+    //  2) minMaxLoc на её результате даёт верное значение минимума,
+    //     но НЕВЕРНЫЕ координаты.
+    // Поэтому: переводим в grayscale (одноканальный путь работает корректно)
+    // и ищем минимум карты вручную, без minMaxLoc.
     cv::Mat tpl = templateImage;
-    if (tpl.type() != image.type())
-    {
-        tpl.convertTo(tpl, image.type());
-    }
+    cv::Mat src = image;
+    if (src.channels() > 1)
+        cv::cvtColor(src, src, cv::COLOR_BGR2GRAY);
+    if (tpl.channels() > 1)
+        cv::cvtColor(tpl, tpl, cv::COLOR_BGR2GRAY);
+    if (tpl.type() != src.type())
+        tpl.convertTo(tpl, src.type());
 
+    // TM_SQDIFF_NORMED: минимум ~0 = совпадение, максимум 1 = нет совпадения.
     cv::Mat result;
-    cv::matchTemplate(image, tpl, result, cv::TM_CCOEFF_NORMED);
+    cv::matchTemplate(src, tpl, result, cv::TM_SQDIFF_NORMED);
 
-    double maxScore = 0.0;
-    cv::Point maxLoc;
-    cv::minMaxLoc(result, nullptr, &maxScore, nullptr, &maxLoc);
+    // Ручной поиск минимума (minMaxLoc в этой сборке возвращает
+    // неверные координаты).
+    double minDist = std::numeric_limits<double>::max();
+    cv::Point minLoc(0, 0);
+    bool foundMin = false;
+    for (int y = 0; y < result.rows; ++y) {
+        const float* row = result.ptr<float>(y);
+        for (int x = 0; x < result.cols; ++x) {
+            const double v = static_cast<double>(row[x]);
+            if (!foundMin || v < minDist) {
+                minDist = v;
+                minLoc  = cv::Point(x, y);
+                foundMin = true;
+            }
+        }
+    }
+    if (!foundMin)
+        return std::nullopt;
 
-    if (maxScore < threshold)
+    // Порог задан в "уверенности": score = 1 - расстояние.
+    double score = 1.0 - minDist;
+    if (minDist > 1.0)
+        score = 0.0;   // защита от численных артефактов
+
+    if (score < threshold)
     {
         return std::nullopt;
     }
 
     TemplateMatch match;
-    match.bounds = cv::Rect(maxLoc, tpl.size());
-    match.center = cv::Point(maxLoc.x + tpl.cols / 2,
-                             maxLoc.y + tpl.rows / 2);
-    match.score  = maxScore;
+    match.bounds = cv::Rect(minLoc, tpl.size());
+    match.center = cv::Point(minLoc.x + tpl.cols / 2,
+                             minLoc.y + tpl.rows / 2);
+    match.score  = score;
 
     return match;
 }
